@@ -178,6 +178,20 @@ export default function LeaveCalendar({
   const getQuotaOccupantsForDate = (date: string) =>
     getRequestsForDate(date).filter(occupiesQuota);
 
+  // 그날 서무가 정한 순번 순서. 순번이 없는 사람은 그 뒤에 신청한 순서대로 둔다.
+  // 달력 칸과 아래 신청 현황이 같은 순서를 쓴다 — 칸에서 넘치는 인원이 +N으로 묶일 때
+  // 앞 순번이 칸에 남아야 서무가 정한 순서가 달력만 봐도 보인다.
+  const compareByPriority = (date: string) => (a: LeaveRequest, b: LeaveRequest) => {
+    const aPriority = a.member_id ? priorities.get(priorityKey(date, a.member_id)) : undefined;
+    const bPriority = b.member_id ? priorities.get(priorityKey(date, b.member_id)) : undefined;
+    if (aPriority !== bPriority) {
+      if (aPriority === undefined) return 1;
+      if (bPriority === undefined) return -1;
+      return aPriority - bPriority;
+    }
+    return a.created_at.localeCompare(b.created_at);
+  };
+
   // 신청자 정보 가져오기
   const getRequesterInfo = (leave: LeaveRequest) => {
     const profile = leave.member_id ? profiles.get(leave.member_id) : null;
@@ -429,7 +443,7 @@ export default function LeaveCalendar({
           }
 
           const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-          const requests = getQuotaOccupantsForDate(dateStr);
+          const requests = getQuotaOccupantsForDate(dateStr).sort(compareByPriority(dateStr));
           const dayQuota = getEffectiveQuotaForDate(quotaSettings, dateStr);
           const status =
             dayQuota && requests.length > 0
@@ -512,19 +526,7 @@ export default function LeaveCalendar({
                   const aCancelled = a.status !== 'active';
                   const bCancelled = b.status !== 'active';
                   if (aCancelled !== bCancelled) return aCancelled ? 1 : -1;
-                  if (!aCancelled) {
-                    const aPriority = a.member_id
-                      ? priorities.get(priorityKey(selectedDate, a.member_id))
-                      : undefined;
-                    const bPriority = b.member_id
-                      ? priorities.get(priorityKey(selectedDate, b.member_id))
-                      : undefined;
-                    if (aPriority !== bPriority) {
-                      if (aPriority === undefined) return 1;
-                      if (bPriority === undefined) return -1;
-                      return aPriority - bPriority;
-                    }
-                  }
+                  if (!aCancelled) return compareByPriority(selectedDate)(a, b);
                   return a.created_at.localeCompare(b.created_at);
                 })
                 .map((leave, idx) => {
